@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.vercel/
+
+# 由 scripts/vendor-tesseract.mjs 從 node_modules 產生（約 15MB），
+# 不進版控；npm install 後執行 npm run vendor:tesseract 即可重建。
+/public/tesseract/
+
+# 真實接單截圖，含店家與外送地址、門牌號碼和時間。
+# 測試不需要圖片本身（fixture 存的是 OCR 輸出），所以不進版控。
+/img/
+
+.DS_Store
+*.local
+.env*
+!.env.example
