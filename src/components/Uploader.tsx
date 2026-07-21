@@ -26,10 +26,21 @@ function formatDuration(ms: number): string {
 }
 
 /**
- * 剪貼簿讀取需要 HTTPS（或 localhost）。用區網 IP 開 http:// 測會整個看不到
- * 這顆按鈕 —— 那不是壞掉，是瀏覽器不給非安全來源碰剪貼簿。
+ * 剪貼簿讀取需要 HTTPS（或 localhost），而且不是每個瀏覽器都給。
+ *
+ * 這裡刻意「不」拿它來決定按不按得到 —— 舊版把按鈕整個藏起來，結果在
+ * iPhone 上按鈕消失、畫面上又沒有任何說明，使用者根本分不出是壞掉還是
+ * 不支援。手機端最主要的入口不能這樣靜默消失，改成按下去才講原因。
  */
-const CAN_READ_CLIPBOARD = typeof navigator.clipboard?.read === "function";
+function clipboardUnavailableReason(): string | null {
+  if (!window.isSecureContext) {
+    return "這個網址不是 HTTPS，瀏覽器不允許讀取剪貼簿。請改用上面的「選擇截圖」。";
+  }
+  if (typeof navigator.clipboard?.read !== "function") {
+    return "這個瀏覽器不支援讀取剪貼簿裡的圖片，請改用上面的「選擇截圖」。";
+  }
+  return null;
+}
 
 export default function Uploader({
   status,
@@ -60,6 +71,12 @@ export default function Uploader({
    * 不該擋，讀取剪貼簿本來就該由使用者當下同意。
    */
   async function handleClipboard() {
+    const unavailable = clipboardUnavailableReason();
+    if (unavailable) {
+      setClipboardError(unavailable);
+      return;
+    }
+
     setClipboardError("");
 
     try {
@@ -139,24 +156,22 @@ export default function Uploader({
         </span>
       </label>
 
-      {CAN_READ_CLIPBOARD && (
-        <div>
-          <button
-            className="w-full rounded-md border-2 border-brand bg-white px-4 py-3 font-bold text-brand shadow-sm transition-colors hover:bg-brand/5 disabled:opacity-50"
-            disabled={status === "working"}
-            type="button"
-            onPointerEnter={onPrepare}
-            onClick={handleClipboard}
-          >
-            從剪貼簿貼上截圖
-          </button>
-          {clipboardError && (
-            <p className="mt-2 text-sm font-semibold text-danger" role="alert">
-              {clipboardError}
-            </p>
-          )}
-        </div>
-      )}
+      <div>
+        <button
+          className="w-full rounded-md border-2 border-brand bg-white px-4 py-3 font-bold text-brand shadow-sm transition-colors hover:bg-brand/5 disabled:opacity-50"
+          disabled={status === "working"}
+          type="button"
+          onPointerEnter={onPrepare}
+          onClick={handleClipboard}
+        >
+          從剪貼簿貼上截圖
+        </button>
+        {clipboardError && (
+          <p className="mt-2 text-sm font-semibold text-danger" role="alert">
+            {clipboardError}
+          </p>
+        )}
+      </div>
 
       {status !== "idle" && (
         <div className="rounded-lg border border-line bg-white p-4 shadow-sm">
