@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#2f7d4b" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!--
+      加入主畫面用。iOS 不吃 SVG 圖示，沒有這張 PNG 它會拿網頁縮圖當圖示，
+      在一排 App 裡幾乎認不出來 —— 而捷徑叫不動網頁 App，使用者每次都得
+      自己回主畫面找它，所以這張圖示是流程的一部分，不只是裝飾。
+      不要預先切圓角，iOS 會自己套遮罩。
+    -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- 主畫面文字放得下的長度，用完整標題會被截成「外送專法估…」。 -->
+    <meta name="apple-mobile-web-app-title" content="外送估算" />
+    <!-- 明講要全螢幕，不要靠 iOS 的預設行為（各版本不一致）。 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+
     <title>外送專法估算器</title>
     <meta
       name="description"
