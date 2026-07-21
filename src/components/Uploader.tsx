@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { OcrProgress } from "../lib/ocr";
 
 export type UploadStatus = "idle" | "working" | "ready" | "error";
@@ -25,6 +25,12 @@ function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)} 秒`;
 }
 
+/**
+ * 剪貼簿讀取需要 HTTPS（或 localhost）。用區網 IP 開 http:// 測會整個看不到
+ * 這顆按鈕 —— 那不是壞掉，是瀏覽器不給非安全來源碰剪貼簿。
+ */
+const CAN_READ_CLIPBOARD = typeof navigator.clipboard?.read === "function";
+
 export default function Uploader({
   status,
   progress,
@@ -33,12 +39,44 @@ export default function Uploader({
   onSelect,
   onPrepare,
 }: UploaderProps) {
+  const [clipboardError, setClipboardError] = useState("");
+
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (file) onSelect(file);
 
     // 清掉 value，讓使用者可以連續選同一個檔案重試。
     event.target.value = "";
+  }
+
+  /**
+   * 主動去讀剪貼簿，給 iOS 用。
+   *
+   * iPhone 沒有實體鍵盤可以按 Ctrl+V，長按網頁空白處也不會有「貼上」選項
+   * （那個選單只在可編輯元素才出現），所以 window 的 paste 監聽器在手機上
+   * 永遠不會觸發，必須由使用者按這顆按鈕主動撈。
+   *
+   * Safari 還會在這之後再跳一次原生的貼上確認 —— 那是系統行為，擋不掉也
+   * 不該擋，讀取剪貼簿本來就該由使用者當下同意。
+   */
+  async function handleClipboard() {
+    setClipboardError("");
+
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((candidate) => candidate.startsWith("image/"));
+        if (!type) continue;
+
+        const blob = await item.getType(type);
+        onSelect(new File([blob], "clipboard-screenshot", { type }));
+        return;
+      }
+
+      setClipboardError("剪貼簿裡沒有圖片，請先截圖再回來。");
+    } catch {
+      // 使用者按了「不允許」，或系統根本沒給權限。
+      setClipboardError("讀不到剪貼簿，請改用上面的「選擇截圖」。");
+    }
   }
 
   // paste 監聽器只掛一次，但 onSelect 每次 render 都是新的 function，
@@ -100,6 +138,25 @@ export default function Uploader({
           選擇截圖
         </span>
       </label>
+
+      {CAN_READ_CLIPBOARD && (
+        <div>
+          <button
+            className="w-full rounded-md border-2 border-brand bg-white px-4 py-3 font-bold text-brand shadow-sm transition-colors hover:bg-brand/5 disabled:opacity-50"
+            disabled={status === "working"}
+            type="button"
+            onPointerEnter={onPrepare}
+            onClick={handleClipboard}
+          >
+            從剪貼簿貼上截圖
+          </button>
+          {clipboardError && (
+            <p className="mt-2 text-sm font-semibold text-danger" role="alert">
+              {clipboardError}
+            </p>
+          )}
+        </div>
+      )}
 
       {status !== "idle" && (
         <div className="rounded-lg border border-line bg-white p-4 shadow-sm">
