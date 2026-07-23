@@ -150,6 +150,74 @@ describe("extractFare", () => {
   });
 });
 
+/**
+ * foodpanda 版面。這裡的字串是照 App 版面手寫的格式測試（跟 UBER_OFFER 一樣），
+ * 不是真實 OCR 輸出 —— 真實迴歸 fixture 要等三張截圖跑過管線、拿到實際輸出再補。
+ */
+describe("foodpanda 版面", () => {
+  it("報酬是「49.01 $」時取兩位小數", () => {
+    const text = normalizeOcrText("每單收入 49.01 $ (1.9 公里) 12 分鐘");
+    const result = extractFare(text, [], { minutes: "12", distance: "1.9" });
+    expect(result).toEqual({ value: "49.01", confidence: "high" });
+  });
+
+  it("OCR 把 $ 讀成別的字時，仍靠兩位小數認出報酬", () => {
+    // 實測 img/S__108937223：「49.01 $」被 OCR 讀成「49.01 持」
+    const text = normalizeOcrText("每單收入 49.01 持 12 分鐘");
+    expect(extractFare(text, [], { minutes: "12", distance: "" }).value).toBe("49.01");
+  });
+
+  it("夾單的「+45.00 $」前綴不影響取值", () => {
+    const text = normalizeOcrText("夾單訂單依系統顯示金額為主 +45.00 $ (0.4 公里) 3 分鐘");
+    const result = extractFare(text, [], { minutes: "3", distance: "0.4" });
+    expect(result.value).toBe("45.00");
+  });
+
+  it("沒有「總計」前綴也能各自取出分鐘與公里", () => {
+    const text = normalizeOcrText("69.42 $ (4.3 公里) 17 分鐘");
+    expect(extractTrip(text)).toMatchObject({ minutes: "17", distance: "4.3" });
+  });
+
+  it("全頁讀不到公里時，改用距離裁切區的文字", () => {
+    // 實測：全頁把「(4.3 公里)」讀成垃圾，距離裁切區才讀得到。
+    // 裁切區文字尾端的 0 是 (i) 圖示，公里 regex 不理它。
+    const trip = extractTrip(normalizeOcrText("每單收入 17 分鐘"), [
+      normalizeOcrText("(4.3 公里 ) 0"),
+    ]);
+    expect(trip).toMatchObject({ minutes: "17", distance: "4.3" });
+  });
+
+  it("距離裁切區也讀不到時，距離留空、分鐘仍在", () => {
+    // 223 那種距離擠在金額旁的版面：裁切區只撈到雜訊，不硬湊。
+    const trip = extractTrip(normalizeOcrText("每單收入 12 分鐘"), ["(1 E8) 0"]);
+    expect(trip).toMatchObject({ minutes: "12", distance: "" });
+  });
+
+  it("全頁自己讀得到公里時，不理會距離裁切區（Uber 路徑）", () => {
+    const trip = extractTrip(normalizeOcrText("總計 25 分鐘 (4.5 公里)"), [
+      normalizeOcrText("(9.9 公里 )"),
+    ]);
+    expect(trip).toMatchObject({ minutes: "25", distance: "4.5" });
+  });
+
+  it("foodpanda 沒有加成子句，加成欄應為空", () => {
+    const text = normalizeOcrText("每單收入 49.01 $ (1.9 公里) 12 分鐘");
+    expect(parseOrder(text, [])).toMatchObject({
+      pay: "49.01",
+      bonus: "",
+      minutes: "12",
+      distance: "1.9",
+    });
+  });
+
+  it("Uber 的 $ 前綴整數不會被 foodpanda 的後綴規則搶走", () => {
+    // 兩個平台共用 extractFare，這裡確認加入後綴規則沒有動到 Uber 的判讀
+    expect(extractFare(UBER_OFFER, [], { minutes: "25", distance: "4.5" }).value).toBe(
+      "120",
+    );
+  });
+});
+
 describe("normalizeBonus", () => {
   it("去掉沒有意義的小數零", () => {
     expect(normalizeBonus("54.00")).toEqual({ value: "54", inferred: false });

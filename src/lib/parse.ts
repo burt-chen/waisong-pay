@@ -1,5 +1,8 @@
 /**
- * 把 OCR 出來的文字轉成「報酬 / 分鐘 / 公里」三個欄位。
+ * 把 OCR 出來的文字轉成「報酬 / 加成 / 分鐘 / 公里」四個欄位。
+ *
+ * 目前支援兩種版面：Uber Eats（$ 前綴、整數報酬、有加成子句）與 foodpanda
+ * （$ 後綴、報酬帶小數、金額標「每單收入」）。兩者靠金額形狀區分，不必先偵測。
  *
  * 這裡全部是純函式，沒有 DOM 依賴，可以直接用真實截圖的 OCR 輸出寫測試。
  * 調整任何啟發式規則前請先補一筆 fixture，再改權重。
@@ -102,12 +105,28 @@ function repairDigits(raw: string): string {
 }
 
 /**
- * 尾端的 (?![\d.,]) 是關鍵：報酬一定是整數，帶小數的金額都是「加成」那一行。
- * 少了它，"$110.00" 會被回溯成 "11"。
+ * Uber Eats：報酬是整數、$ 在前。尾端的 (?![\d.,]) 擋掉帶小數的金額 ——
+ * 在 Uber 版面裡帶小數的都是「加成」那一行，少了它 "$110.00" 會被回溯成 "11"。
+ *
+ * ⚠️ foodpanda 剛好相反：報酬本身就帶小數、$ 在數字後（見 DOLLAR_SUFFIX）。
+ * 所以「報酬一定是整數」只對 Uber 成立，別把這個假設帶到別的地方。
  */
 const DOLLAR_EXACT = /(?:NT\$|\$)\s*(\d{1,4})(?![\d.,])/gi;
 const DOLLAR_FUZZY = /(?:NT\$|\$)\s*([\dOoIl|SsB()]{1,5})(?![\d.,])/gi;
 const BARE_NUMBER = /\b(\d{1,4})\b/g;
+
+/**
+ * foodpanda 的「每單收入」把金額印成「49.01 $」：兩位小數。
+ *
+ * 錨點刻意放在「兩位小數」這個形狀，而不是 $ —— 實測 OCR 常把那個 $ 讀成
+ * 別的字（img/S__108937223 的「49.01 $」被讀成「49.01 持」），$ 靠不住。
+ * 夾單的「+45.00 $」前綴也一併被這個形狀涵蓋，不必特別處理。
+ *
+ * 這個形狀在去掉加成子句後的 Uber 版面裡不會出現：Uber 報酬是整數、距離是
+ * 一位小數、加成 $85.00 已被 stripBonusClause 移除。所以兩位小數等於
+ * foodpanda 報酬的專屬指紋，兩個平台不必先偵測就能共存。
+ */
+const PAY_WITH_CENTS = /(\d{1,4}\.\d{2})(?!\d)/g;
 
 /**
  * 「包含基本報酬加成 $85.00」說的是這筆報酬裡有多少來自加成，不是報酬本身。
@@ -222,8 +241,18 @@ const TRIP_COMBINED =
 const MINUTES_ONLY = /(\d{1,3})\s*分鐘/;
 const DISTANCE_ONLY = /(\d+(?:\.\d+)?)\s*公里/;
 
-/** 從全頁 OCR 文字取出服務時間與距離。 */
-export function extractTrip(text: string): TripResult {
+/**
+ * 從全頁 OCR 文字取出服務時間與距離。
+ *
+ * distanceTexts 是距離裁切區的辨識文字（foodpanda 專用）：全頁讀不到公里時，
+ * 改從這些單獨放大辨識的小塊裡撈。全頁讀得到（Uber）時不會用到，也不會傳進來。
+ */
+export function extractTrip(
+  text: string,
+  distanceTexts: string[] = [],
+): TripResult {
+  const minutes = text.match(MINUTES_ONLY)?.[1] ?? "";
+
   const combined = text.match(TRIP_COMBINED);
   if (combined) {
     const distance = normalizeDistance(combined[2]);
@@ -234,9 +263,20 @@ export function extractTrip(text: string): TripResult {
     };
   }
 
-  const distance = normalizeDistance(text.match(DISTANCE_ONLY)?.[1] ?? "");
+  let distanceRaw = text.match(DISTANCE_ONLY)?.[1] ?? "";
+  if (!distanceRaw) {
+    for (const candidate of distanceTexts) {
+      const match = candidate.match(DISTANCE_ONLY);
+      if (match) {
+        distanceRaw = match[1];
+        break;
+      }
+    }
+  }
+
+  const distance = normalizeDistance(distanceRaw);
   return {
-    minutes: text.match(MINUTES_ONLY)?.[1] ?? "",
+    minutes,
     distance: distance.value,
     distanceInferred: distance.inferred,
   };
@@ -284,9 +324,15 @@ export function extractFare(
     );
   };
 
-  const exact = collect(stripBonusClause(fullText), DOLLAR_EXACT, false).filter(
-    isPlausible,
-  );
+  const stripped = stripBonusClause(fullText);
+
+  // foodpanda：報酬是兩位小數（見 PAY_WITH_CENTS）。這個形狀在去掉加成後的
+  // Uber 文字裡不存在，兩者不會互相誤撞；命中即高信心。
+  const withCents = collect(stripped, PAY_WITH_CENTS, false).filter(isPlausible);
+  if (withCents[0]) return { value: withCents[0], confidence: "high" };
+
+  // Uber Eats：金額是「$225」，$ 在前、整數。
+  const exact = collect(stripped, DOLLAR_EXACT, false).filter(isPlausible);
   if (exact[0]) return { value: exact[0], confidence: "high" };
 
   const fuzzy = areaTexts
@@ -313,8 +359,12 @@ export function extractFare(
 }
 
 /** OCR 結果 → 三個欄位。fullText 與 areaTexts 都應先經過 normalizeOcrText。 */
-export function parseOrder(fullText: string, areaTexts: string[]): ParsedOrder {
-  const trip = extractTrip(fullText);
+export function parseOrder(
+  fullText: string,
+  areaTexts: string[],
+  distanceTexts: string[] = [],
+): ParsedOrder {
+  const trip = extractTrip(fullText, distanceTexts);
   const fare = extractFare(fullText, areaTexts, trip);
   const bonus = extractBonus(fullText);
 

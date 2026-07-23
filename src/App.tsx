@@ -74,8 +74,11 @@ export default function App() {
     setBonusInferred(false);
 
     try {
-      const { fullText, areaTexts } = await readOrderScreenshot(file, setProgress);
-      const parsed = parseOrder(fullText, areaTexts);
+      const { fullText, areaTexts, distanceTexts } = await readOrderScreenshot(
+        file,
+        setProgress,
+      );
+      const parsed = parseOrder(fullText, areaTexts, distanceTexts);
 
       setFields({
         pay: parsed.pay,
@@ -86,7 +89,10 @@ export default function App() {
       setPayConfidence(parsed.payConfidence);
       setDistanceInferred(parsed.distanceInferred);
       setBonusInferred(parsed.bonusInferred);
-      setOcrText(`${fullText}\n\n金額區：\n${areaTexts.join("\n")}`);
+      setOcrText(
+        `${fullText}\n\n金額區：\n${areaTexts.join("\n")}` +
+          (distanceTexts.length ? `\n\n距離區：\n${distanceTexts.join("\n")}` : ""),
+      );
       setStatus("ready");
     } catch (cause) {
       setStatus("error");

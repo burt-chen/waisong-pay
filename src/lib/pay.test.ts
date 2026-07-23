@@ -61,6 +61,16 @@ describe("evaluateOrder", () => {
     expect(verdict.difference).toBe(-7);
   });
 
+  it("foodpanda 照公式付到分：49.01 元 / 12 分剛好壓過門檻", () => {
+    // 12 × 4.08333 = 49.00 整，平台付 49.01，只高出 1 分錢。
+    // 這類平台把報酬算到小數，所以報酬欄要能收帶小數的值。
+    const verdict = evaluateOrder({ pay: 49.01, minutes: 12, distance: 1.9 });
+
+    expect(roundMoney(verdict.legalMinimum)).toBe(49);
+    expect(verdict.passes).toBe(true);
+    expect(verdict.difference).toBeCloseTo(0.01, 5);
+  });
+
   it("缺少報酬或時間時不下判斷", () => {
     expect(evaluateOrder({ pay: 0, minutes: 30, distance: 5 }).ready).toBe(false);
     expect(evaluateOrder({ pay: 150, minutes: 0, distance: 5 }).ready).toBe(false);

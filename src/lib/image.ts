@@ -31,6 +31,23 @@ const FARE_AREAS = [0.42, 0.47, 0.52, 0.57, 0.62].map((top) => ({
 /** 裁切後放大的倍率，讓小字有足夠像素給 OCR。 */
 const FARE_AREA_UPSCALE = 4;
 
+/**
+ * foodpanda 的距離「(N.N 公里)」是淺灰小字，全頁 OCR 讀不到（實測三張全滅）。
+ * 這裡把距離那一行單獨裁出來、放大 6 倍，交給中英文 worker 單獨辨識。
+ *
+ * 位置比 Uber 的金額卡穩定：地圖固定佔上半、金額與距離在其下方，會變動的
+ * 地址清單在更下面往下長，所以距離落在 0.55–0.59、水平置中。用幾條重疊帶
+ * 吸收小幅浮動。距離與金額擠同一行的少數版面仍會落空，那種只能手動補。
+ */
+const DISTANCE_AREAS = [0.55, 0.565, 0.58].map((top) => ({
+  top,
+  left: 0.28,
+  width: 0.44,
+  height: 0.03,
+}));
+
+const DISTANCE_UPSCALE = 6;
+
 export interface LoadedImage {
   image: HTMLImageElement;
   /** 呼叫端用完必須執行，否則 blob URL 會累積在記憶體裡。 */
@@ -88,6 +105,38 @@ function threshold(
     pixels[index] = adjusted;
     pixels[index + 1] = adjusted;
     pixels[index + 2] = adjusted;
+  }
+
+  context.putImageData(imageData, 0, 0);
+}
+
+/**
+ * 灰階 + 對比拉伸。把這一小塊的最暗與最亮拉到 0–255，讓淺灰小字在放大後
+ * 和白底拉開對比 —— 距離那一行的灰度不高，直接二值化容易整片洗白，改用
+ * 拉伸保住筆畫。
+ */
+function grayscaleStretch(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return;
+
+  const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels = imageData.data;
+
+  let min = 255;
+  let max = 0;
+  for (let index = 0; index < pixels.length; index += 4) {
+    const luma = (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
+    if (luma < min) min = luma;
+    if (luma > max) max = luma;
+  }
+
+  const range = Math.max(1, max - min);
+  for (let index = 0; index < pixels.length; index += 4) {
+    const luma = (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
+    const stretched = ((luma - min) / range) * 255;
+    pixels[index] = stretched;
+    pixels[index + 1] = stretched;
+    pixels[index + 2] = stretched;
   }
 
   context.putImageData(imageData, 0, 0);
@@ -172,5 +221,43 @@ export function renderFareAreas(image: HTMLImageElement): string[] {
       thresholded.toDataURL("image/png"),
       inverted.toDataURL("image/png"),
     ];
+  });
+}
+
+/**
+ * 裁出距離那一行、放大、灰階拉伸。給中英文 worker 讀「(N.N 公里)」，
+ * 只有全頁 OCR 讀不到公里時才會用到（見 ocr.ts）。
+ */
+export function renderDistanceAreas(image: HTMLImageElement): string[] {
+  return DISTANCE_AREAS.map((area) => {
+    const sourceX = Math.round(image.width * area.left);
+    const sourceY = Math.round(image.height * area.top);
+    const sourceWidth = Math.round(image.width * area.width);
+    const sourceHeight = Math.round(image.height * area.height);
+
+    const { canvas, context } = createCanvas(
+      sourceWidth * DISTANCE_UPSCALE,
+      sourceHeight * DISTANCE_UPSCALE,
+    );
+
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(
+      image,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+
+    grayscaleStretch(canvas);
+
+    return canvas.toDataURL("image/png");
   });
 }
