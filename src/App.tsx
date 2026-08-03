@@ -31,12 +31,23 @@ export default function App() {
 
   const [previewUrl, setPreviewUrl] = useState("");
   const [ocrText, setOcrText] = useState("");
+  const [zoomed, setZoomed] = useState(false);
 
   // 每次換圖都要釋放上一張的 blob URL，否則會一直累積在記憶體裡。
   const previewUrlRef = useRef("");
   useEffect(() => {
     previewUrlRef.current = previewUrl;
   }, [previewUrl]);
+
+  // 放大檢視時支援 Esc 關閉（桌機用；手機直接點圖關）。
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoomed(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomed]);
 
   useEffect(() => {
     return () => {
@@ -59,6 +70,7 @@ export default function App() {
   async function handleSelect(file: File) {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     setPreviewUrl(URL.createObjectURL(file));
+    setZoomed(false);
 
     // 從選到圖開始算，含圖片前處理與引擎載入 —— 使用者實際等待的時間。
     const startedAt = performance.now();
@@ -152,11 +164,21 @@ export default function App() {
         {(previewUrl || ocrText) && (
           <section className="grid gap-3 rounded-lg border border-line bg-white p-4 shadow-sm">
             {previewUrl && (
-              <img
-                alt="訂單截圖預覽"
-                className="max-h-[360px] w-full rounded-md border border-line object-contain"
-                src={previewUrl}
-              />
+              <button
+                type="button"
+                className="block w-full cursor-zoom-in"
+                onClick={() => setZoomed(true)}
+                aria-label="放大檢視截圖"
+              >
+                <img
+                  alt="訂單截圖預覽"
+                  className="max-h-[360px] w-full rounded-md border border-line object-contain"
+                  src={previewUrl}
+                />
+                <span className="mt-1 block text-center text-xs text-muted">
+                  點圖放大
+                </span>
+              </button>
             )}
             {ocrText && (
               <details>
@@ -171,6 +193,31 @@ export default function App() {
           </section>
         )}
       </div>
+
+      {zoomed && previewUrl && (
+        // 點任何地方都關閉。圖以裝置寬度顯示、可上下捲動 —— 長截圖填滿寬度
+        // 才看得清小字，比整張塞進畫面（又縮小）實用。
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/90"
+          role="dialog"
+          aria-modal="true"
+          aria-label="截圖放大檢視"
+          onClick={() => setZoomed(false)}
+        >
+          <button
+            type="button"
+            className="sticky top-0 z-10 ml-auto flex h-11 items-center gap-1 px-4 text-sm font-bold text-white"
+            onClick={() => setZoomed(false)}
+          >
+            關閉 ✕
+          </button>
+          <img
+            alt="訂單截圖放大"
+            className="mx-auto block w-full max-w-3xl"
+            src={previewUrl}
+          />
+        </div>
+      )}
     </main>
   );
 }
