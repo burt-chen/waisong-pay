@@ -147,10 +147,6 @@ export default function Uploader({
           onClick={onPrepare}
         />
         <span className="block text-lg font-bold">上傳或拍攝訂單截圖</span>
-        <span className="mt-1 block text-sm text-muted">
-          建議先用 AssistiveTouch 截圖，再到這裡選最新的截圖。
-          電腦上可以直接按 Ctrl+V 貼上。
-        </span>
         <span className="mt-4 block rounded-md bg-brand px-4 py-3 text-center font-bold text-white">
           選擇截圖
         </span>

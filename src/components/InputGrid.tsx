@@ -70,10 +70,6 @@ export default function InputGrid({
         ))}
       </div>
 
-      <p className="mt-3 text-xs leading-5 text-muted">
-        「加成」是截圖上「包含基本報酬加成 $NN」的金額，沒有這一行就留空。
-      </p>
-
       {warnings.length > 0 && (
         <ul className="mt-3 grid gap-1 text-xs leading-5 text-muted">
           {warnings.map((warning) => (
