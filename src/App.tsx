@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import InputGrid, { type OrderFields } from "./components/InputGrid";
+import MapCheck from "./components/MapCheck";
 import Result from "./components/Result";
 import Uploader, { type UploadStatus } from "./components/Uploader";
 import { evaluateOrder } from "./lib/pay";
-import { parseNumber, parseOrder, type FareConfidence } from "./lib/parse";
+import {
+  extractAddresses,
+  parseNumber,
+  parseOrder,
+  type Addresses,
+  type FareConfidence,
+} from "./lib/parse";
 import {
   readOrderScreenshot,
   shutdown,
@@ -32,6 +39,10 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState("");
   const [ocrText, setOcrText] = useState("");
   const [zoomed, setZoomed] = useState(false);
+  const [addresses, setAddresses] = useState<Addresses>({
+    pickup: "",
+    dropoffs: [],
+  });
 
   // 每次換圖都要釋放上一張的 blob URL，否則會一直累積在記憶體裡。
   const previewUrlRef = useRef("");
@@ -84,6 +95,7 @@ export default function App() {
     setPayConfidence("none");
     setDistanceInferred(false);
     setBonusInferred(false);
+    setAddresses({ pickup: "", dropoffs: [] });
 
     try {
       const { fullText, areaTexts, distanceTexts } = await readOrderScreenshot(
@@ -91,6 +103,7 @@ export default function App() {
         setProgress,
       );
       const parsed = parseOrder(fullText, areaTexts, distanceTexts);
+      setAddresses(extractAddresses(fullText));
 
       setFields({
         pay: parsed.pay,
@@ -160,6 +173,10 @@ export default function App() {
         />
 
         <Result verdict={verdict} />
+
+        {(addresses.pickup || addresses.dropoffs.length > 0 || status === "ready") && (
+          <MapCheck pickup={addresses.pickup} dropoffs={addresses.dropoffs} />
+        )}
 
         {(previewUrl || ocrText) && (
           <section className="grid gap-3 rounded-lg border border-line bg-white p-4 shadow-sm">

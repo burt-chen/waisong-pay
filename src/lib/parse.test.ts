@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractAddresses,
   extractBonus,
   extractFare,
   extractTrip,
@@ -262,6 +263,62 @@ describe("extractBonus", () => {
 
   it("不會把報酬本身當成加成", () => {
     expect(extractBonus("$120 總計 25 分鐘").value).toBe("");
+  });
+});
+
+describe("extractAddresses", () => {
+  it("抓出取餐（城市在前）與送餐（送餐資訊之後）地址", () => {
+    // 合成字串（非真實地址），格式照 foodpanda 版面。
+    const text = normalizeOcrText(
+      "每單收入 49.01 $ 12 分鐘 示範店 (O) 台中市西區示範路 1 號 送餐資訊 範例路 二 段 99 號 , 407, 臺中市 樓層 : 3F",
+    );
+    expect(extractAddresses(text)).toEqual({
+      pickup: "台中市西區示範路1號",
+      dropoffs: ["範例路二段99號 407 臺中市"],
+    });
+  });
+
+  it("OCR 在字元間插的空白會被去掉，還原成完整地址", () => {
+    const text = normalizeOcrText("台 中 市 西 區 示 範 路 1 號 送餐資訊 範例 街 8 號 臺中市");
+    expect(extractAddresses(text).pickup).toBe("台中市西區示範路1號");
+  });
+
+  it("送餐地址尾巴黏到按鈕文字時，截到最後一個市/區為止", () => {
+    // 實測 OCR 會把後面的按鈕字（GETED 之類）黏進地址。
+    const text = normalizeOcrText("送餐資訊 範例路 9 號 , 407, 台中市 (alssasGEED");
+    expect(extractAddresses(text).dropoffs).toEqual(["範例路9號 407 台中市"]);
+  });
+
+  it("夾單：多個送餐資訊各自抓成一筆", () => {
+    const text = normalizeOcrText(
+      "示範店 台中市西區示範路 1 號 " +
+        "送餐資訊 甲路 5 號 , 407, 臺中市 樓層 : 2F " +
+        "送餐資訊 乙街 8 號 , 408, 南屯區",
+    );
+    expect(extractAddresses(text)).toEqual({
+      pickup: "台中市西區示範路1號",
+      dropoffs: ["甲路5號 407 臺中市", "乙街8號 408 南屯區"],
+    });
+  });
+
+  it("取餐門牌被 OCR 讀成雜字時，去雜字後仍抓得到路名", () => {
+    // 實測「文華路6號」的 6 被讀成 €，字元類容忍它、輸出再把雜字清掉。
+    const text = normalizeOcrText("台中市西屯區文華路 € 號 送餐資訊 甲路 1 號 臺中市");
+    expect(extractAddresses(text).pickup).toBe("台中市西屯區文華路號");
+  });
+
+  it("沒有送餐資訊時送餐為空陣列", () => {
+    expect(extractAddresses(normalizeOcrText("台中市西區示範路 1 號"))).toEqual({
+      pickup: "台中市西區示範路1號",
+      dropoffs: [],
+    });
+  });
+
+  it("完全沒有地址時取餐空、送餐空陣列", () => {
+    expect(extractAddresses("每單收入 49.01 $ 12 分鐘")).toEqual({
+      pickup: "",
+      dropoffs: [],
+    });
   });
 });
 

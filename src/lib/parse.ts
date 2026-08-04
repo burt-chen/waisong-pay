@@ -176,6 +176,65 @@ export function extractBonus(fullText: string): BonusResult {
   return { value: "", inferred: false };
 }
 
+export interface Addresses {
+  /** 取餐（店家）地址，找不到為空字串。 */
+  pickup: string;
+  /** 送餐（客戶）地址。夾單（多筆合併）會有多個，沒有則為空陣列。 */
+  dropoffs: string[];
+}
+
+/**
+ * 城市在前的台灣地址，如「台中市西屯區福星路513號」。
+ * 內層字元類容忍一點 OCR 雜字（門牌被讀成 € 之類），否則整段會被打斷抓不到。
+ */
+const PICKUP_ADDRESS = /[臺台][中北南][市縣][一-鿿\dA-Za-z€之()]{2,40}?號/g;
+
+/** 送餐地址結尾的停用詞：後面接的是樓層、品項、按鈕文字等，不屬於地址。 */
+const DROPOFF_STOP = /樓層|品項|需要收取|備註|送餐資訊/;
+
+/**
+ * 清理送餐地址：去頭尾雜訊，截到最後一個「市 / 區」為止。
+ *
+ * 送餐地址是「路…號, 郵遞區號, 市/區」，市或區一定是最後一個有意義的字，
+ * 之後常黏著 OCR 讀到的按鈕文字（GETED、(alss…）。截在最後一個市/區就乾淨了。
+ */
+function cleanDropoff(raw: string): string {
+  const spaced = raw.replace(/[,，]/g, " ").replace(/\s+/g, " ").trim();
+  const trimmed = spaced.replace(/^[^一-鿿]+/, ""); // 去開頭雜訊（| 等）
+  const upToCity = trimmed.match(/^.*[市區]/); // 截到最後一個市/區
+  return (upToCity ? upToCity[0] : trimmed).trim();
+}
+
+/** 去掉取餐地址裡的 OCR 雜字（€、英數等），只留中文與數字。 */
+function cleanPickup(raw: string): string {
+  return raw.replace(/[^一-鿿\d之]/g, "");
+}
+
+/**
+ * 取出取餐與送餐地址，供「開地圖對照平台公里數」用（見 components/MapCheck）。
+ *
+ * 地址是連續的 CJK+數字，但 OCR 會在每個字之間插空白，所以先把空白全部去掉
+ * 才還原得回完整地址。抽得不乾淨也沒關係 —— UI 的地址欄位可以手動修。
+ */
+export function extractAddresses(fullText: string): Addresses {
+  const compact = fullText.replace(/\s+/g, "");
+
+  // 取餐地址在「送餐資訊」之前，城市在前；同區塊可能有多個，取最靠近的一個。
+  const before = compact.split("送餐資訊")[0] ?? "";
+  const pickups = before.match(PICKUP_ADDRESS);
+  const pickup = pickups ? cleanPickup(pickups[pickups.length - 1]) : "";
+
+  // 每個「送餐資訊」後面各有一個客戶地址，夾單會有多個。逐段抓、各自清理。
+  const dropoffs: string[] = [];
+  for (const block of compact.split("送餐資訊").slice(1)) {
+    const chunk = block.split(DROPOFF_STOP)[0] ?? "";
+    const dropoff = cleanDropoff(chunk);
+    if (dropoff) dropoffs.push(dropoff);
+  }
+
+  return { pickup, dropoffs };
+}
+
 function collect(text: string, pattern: RegExp, repair: boolean): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(pattern)) {
